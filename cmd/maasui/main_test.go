@@ -167,8 +167,10 @@ func fakeScript(t *testing.T, body string) string {
 
 // Add model -> scan -> load test -> visible to clients.
 func TestModelVetting(t *testing.T) {
+	rep := filepath.Join(t.TempDir(), "scan_report.html")
+	os.WriteFile(rep, []byte("<h1>garuda: 0 findings</h1>"), 0o600)
 	scan := fakeScript(t, `[ "$1" = org/new-model ] && [ "$2" = v1 ] || { echo "bad args: $*"; exit 2; }
-echo "HTML  : /models/scans/org__new-model/v1@abc1234/20260101/reports/scan_report.html"`)
+echo "HTML  : `+rep+`"`)
 	srv := newTest(t, scanner{scanCmd: scan, loadTest: "true"})
 	ad, cl := login(t, srv, "admin"), login(t, srv, "client")
 	if code, body := ad.do("POST", "/api/models", map[string]string{"repo": "org/new-model", "revision": "v1", "metadata": "namespace: litellm-uat"}); code != 200 {
@@ -182,8 +184,17 @@ echo "HTML  : /models/scans/org__new-model/v1@abc1234/20260101/reports/scan_repo
 	}
 	ad.do("POST", "/api/models/org__new-model/scan", nil)
 	waitStatus(t, ad, "org__new-model", "SCAN_PASSED")
+	if code, body := ad.do("GET", "/api/models/org__new-model/report", nil); code != 200 || !strings.Contains(body, "0 findings") {
+		t.Fatalf("admin can't view the report: %d %s", code, body)
+	}
+	if code, _ := cl.do("GET", "/api/models/org__new-model/report", nil); code != 404 {
+		t.Fatal("client sees the report of a model that isn't vetted")
+	}
 	ad.do("POST", "/api/models/org__new-model/loadtest", nil)
 	waitStatus(t, ad, "org__new-model", "AVAILABLE")
+	if code, body := cl.do("GET", "/api/models/org__new-model/report", nil); code != 200 || !strings.Contains(body, "0 findings") {
+		t.Fatalf("client can't view the report: %d %s", code, body)
+	}
 	if _, body := cl.do("GET", "/api/models", nil); !strings.Contains(body, "org__new-model") || !strings.Contains(body, "scan_report.html") {
 		t.Fatalf("vetted model not shown to client with its report: %s", body)
 	}

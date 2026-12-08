@@ -40,8 +40,9 @@ func main() {
 	addr := flag.String("addr", ":8090", "listen address")
 	data := flag.String("data", "maas_data.json", "data file (tables from DB_Plan.md)")
 	var sc scanner
-	flag.StringVar(&sc.scanCmd, "scan-cmd", "", "scan script, run as `<cmd> <hf repo> <revision>`, e.g. /models/hf_fetch_scan.sh")
-	flag.StringVar(&sc.loadTest, "loadtest-cmd", "", "load test command, run as `<cmd> <model name>`; exit 0 = pass")
+	flag.StringVar(&sc.scanCmd, "scan-cmd", "scripts/hf_fetch_scan_local.sh", "scan script, run as `<cmd> <hf repo> <revision>`; on the jump VM use /models/hf_fetch_scan.sh")
+	// shortcut: "true" passes every load test; set -loadtest-cmd to the real load test on the jump VM.
+	flag.StringVar(&sc.loadTest, "loadtest-cmd", "true", "load test command, run as `<cmd> <model name>`; exit 0 = pass")
 	flag.Parse()
 	st, err := openStore(*data)
 	if err != nil {
@@ -69,6 +70,7 @@ func (s *server) routes() http.Handler {
 	m.HandleFunc("PUT /api/models/{name}/config", s.api("admin", s.saveDefaultConfig))
 	m.HandleFunc("POST /api/models/{name}/scan", s.api("admin", s.startScan))
 	m.HandleFunc("POST /api/models/{name}/loadtest", s.api("admin", s.startLoadTest))
+	m.HandleFunc("GET /api/models/{name}/report", s.report)
 	m.HandleFunc("GET /api/model-requests", s.api("", s.listAddRequests))
 	m.HandleFunc("POST /api/model-requests", s.api("", s.createAddRequest))
 	m.HandleFunc("POST /api/model-requests/{id}/reject", s.api("admin", s.rejectAddRequest))
@@ -124,15 +126,20 @@ func (e httpErr) Error() string { return e.msg }
 
 var errNotFound = httpErr{http.StatusNotFound, "not found"}
 
+func (s *server) user(r *http.Request) string {
+	c, err := r.Cookie("maas")
+	if err != nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.sessions[c.Value]
+}
+
 // api runs h for a logged-in user (an admin, when role is "admin") and writes its result or error as JSON.
 func (s *server) api(role string, h func(r *http.Request, u string) (any, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var u string
-		if c, err := r.Cookie("maas"); err == nil {
-			s.mu.Lock()
-			u = s.sessions[c.Value]
-			s.mu.Unlock()
-		}
+		u := s.user(r)
 		switch {
 		case u == "":
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Please log in."})

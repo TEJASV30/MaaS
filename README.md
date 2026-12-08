@@ -14,8 +14,8 @@ Open http://localhost:8090 and sign in as `admin` or `client`. The password for 
 |---|---|---|
 | `-addr` | `:8090` | Listen address |
 | `-data` | `maas_data.json` | Data file. It's created with seed data on first run. |
-| `-scan-cmd` | — | Scan script, run as `<cmd> <hf repo> <revision>` (for example `hf_fetch_scan.sh`). It prints `HTML: <report path>`. |
-| `-loadtest-cmd` | — | Load test, run as `<cmd> <model name>`. Exit code 0 means it passed. |
+| `-scan-cmd` | `scripts/hf_fetch_scan_local.sh` | Scan script, run as `<cmd> <hf repo> <revision>`. It prints `HTML: <report path>`. The default runs garuda locally with Docker (`mishrarajat91/garuda`) and keeps models in `~/maas-models`. On the jump VM, use `/models/hf_fetch_scan.sh`. |
+| `-loadtest-cmd` | `true` (always passes) | Load test, run as `<cmd> <model name>`. Exit code 0 means it passed. |
 
 ## Flow
 

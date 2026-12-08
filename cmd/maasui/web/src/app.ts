@@ -306,7 +306,7 @@ async function modelsPage() {
     const busy = m.status === "SCANNING" || m.status === "LOAD_TESTING";
     const cells: Child[] = [
       h("td", {}, h("code", {}, m.name), me!.admin && m.hf_repo ? h("div", { class: "sub" }, `${m.hf_repo} @ ${m.revision}`) : null),
-      h("td", {}, m.scan_report ? h("code", {}, m.scan_report) : h("span", { class: "sub" }, "—")),
+      h("td", {}, m.scan_report ? h("a", { href: `#/models/${encodeURIComponent(m.name)}/report` }, "View report") : h("span", { class: "sub" }, "—")),
       h("td", {}, pill(m.status)),
     ];
     if (me!.admin) {
@@ -337,6 +337,19 @@ async function modelsPage() {
   shell("#/models", main);
   // Scans and load tests run in the background; refresh while one is going.
   if (ms.some(m => m.status === "SCANNING" || m.status === "LOAD_TESTING")) pollTimer = window.setTimeout(route, 3000);
+}
+
+async function reportPage(name: string) {
+  const src = `/api/models/${encodeURIComponent(name)}/report`;
+  const res = await fetch(src).catch(() => null);
+  if (!res?.ok) throw new ApiError(res ? (await res.text()).trim() : "Can't reach the portal server.");
+  // srcdoc + sandbox (no allow-same-origin): the report's scripts run in an opaque origin, cut off from the portal.
+  const frame = h("iframe", { class: "report-frame", title: `Scan report for ${name}`, sandbox: "allow-scripts allow-popups" }) as HTMLIFrameElement;
+  frame.srcdoc = await res.text();
+  shell("#/models", h("div", {},
+    head(`Scan report · ${name}`, undefined, h("a", { class: "btn", href: src, target: "_blank", rel: "noopener" }, "Open in new tab")),
+    h("p", {}, h("a", { href: "#/models" }, "← Back to models")),
+    frame));
 }
 
 function addModelCard() {
@@ -479,9 +492,11 @@ async function route() {
   try {
     if (!me) me = await api<Me>("GET", "/me");
     const m = path.match(/^\/requests\/(REQ-\d+)$/);
+    let m2: RegExpMatchArray | null;
     if (m) await requestPage(m[1]);
     else if (path === "/requests/new") await newRequestPage();
     else if (path === "/models") await modelsPage();
+    else if ((m2 = path.match(/^\/models\/(.+)\/report$/))) await reportPage(decodeURIComponent(m2[1]));
     else if (path === "/gpus" && me.admin) await gpusPage();
     else if (path === "/variables" && me.admin) await variablesPage();
     else await requestsPage();

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"os/exec"
 	"regexp"
 )
@@ -49,4 +50,26 @@ func tail(s string) string {
 		return "…" + s[len(s)-n:]
 	}
 	return s
+}
+
+// report serves a model's garuda HTML report: to admins always, to clients once the model is AVAILABLE.
+func (s *server) report(w http.ResponseWriter, r *http.Request) {
+	u := s.user(r)
+	if u == "" {
+		http.Error(w, "Please log in.", http.StatusUnauthorized)
+		return
+	}
+	var path string
+	s.st.view(func(d *Data) {
+		if m := d.model(r.PathValue("name")); m != nil && (users[u] == "admin" || m.Status == "AVAILABLE") {
+			path = m.ScanReport
+		}
+	})
+	if path == "" {
+		http.Error(w, "No scan report for this model.", http.StatusNotFound)
+		return
+	}
+	// The report is third-party HTML: sandbox it so its scripts get an opaque origin and can't call the portal API.
+	w.Header().Set("Content-Security-Policy", "sandbox allow-scripts allow-popups")
+	http.ServeFile(w, r, path) // path came from the scan script, never from the request
 }
